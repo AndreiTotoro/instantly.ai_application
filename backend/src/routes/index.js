@@ -9,7 +9,7 @@ function getOpenAI() {
   return new OpenAI({ apiKey });
 }
 
-function routeAssistantType(prompt) {
+function fallbackAssistantType(prompt) {
   const normalized = prompt.toLowerCase();
   const salesKeywords = [
     'demo', 'pricing', 'price', 'buy', 'purchase', 'trial', 'plan', 'quote',
@@ -23,7 +23,8 @@ function routeAssistantType(prompt) {
 
   if (salesKeywords.some(k => normalized.includes(k))) return 'sales';
   if (followupKeywords.some(k => normalized.includes(k))) return 'followup';
-  return 'general';
+  // Default to sales when heuristics are inconclusive
+  return 'sales';
 }
 
 function systemPromptFor(type) {
@@ -41,9 +42,11 @@ function systemPromptFor(type) {
       'Include a friendly subject line.'
     );
   }
+  // Safety net: default to sales style when type is unknown
   return (
-    'You are a General Email Assistant. Write a clear, professional email. ' +
-    'Prefer short sentences. Keep it under 60 words. Include a concise subject line.'
+    'You are a Sales Email Assistant. Write a concise sales outreach email. ' +
+    'Use short sentences of 7-10 words each, under 40 words total. ' +
+    'Be clear, respectful, and value-focused. Include a crisp subject line.'
   );
 }
 
@@ -71,7 +74,7 @@ export default async function routes(fastify, options) {
     try {
       const parsed = JSON.parse(content);
       const t = (parsed.type || '').toLowerCase();
-      if (t === 'sales' || t === 'followup' || t === 'general') return t;
+      if (t === 'sales' || t === 'followup') return t;
     } catch {}
     return null;
   }
@@ -89,7 +92,7 @@ export default async function routes(fastify, options) {
     try {
       type = await classifyAssistantType(openai, prompt);
     } catch {}
-    if (!type) type = routeAssistantType(prompt);
+    if (!type) type = fallbackAssistantType(prompt);
     const system = systemPromptFor(type);
 
     const completion = await openai.chat.completions.create({
@@ -125,7 +128,7 @@ export default async function routes(fastify, options) {
     try {
       type = await classifyAssistantType(openai, prompt);
     } catch {}
-    if (!type) type = routeAssistantType(prompt);
+    if (!type) type = fallbackAssistantType(prompt);
     const system = systemPromptFor(type);
 
     reply.raw.setHeader('Content-Type', 'text/event-stream');
